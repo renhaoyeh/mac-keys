@@ -64,6 +64,8 @@ CommandRule(trigger) {
     shift := m[1], key := m[2]
     if !shift && key = 'Q'
         return NewRule(trigger, 'Alt+F4', 'Command', '關閉視窗')
+    if !shift && key = 'Backspace'
+        return NewRule(trigger, 'Delete', 'Command', '刪除鍵')
     switch key {
         case 'Tab': value := 'LAlt+' shift key
         case 'Left': value := shift 'Home'

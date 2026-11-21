@@ -136,6 +136,7 @@ RefreshSpecialRules() {
 }
 IsSpecialBuiltin(r) => r['builtin_id'] = 'Command+Q' || r['builtin_id'] = 'Command+Shift+4'
     || r['builtin_id'] = 'Command+Z' || r['builtin_id'] = 'Command+Shift+Z'
+    || r['builtin_id'] = 'Command+Backspace'
 EditSpecialRule(*) {
     global SpecialRuleList
     if CurrentProfile()['kind'] != 'MacOs'

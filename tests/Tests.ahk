@@ -25,6 +25,14 @@ try {
     Assert(redoRule['builtin_id'] = 'Command+Shift+Z' && redoRule['name'] = '重做', 'Command+Shift+Z builtin identity and name')
     Assert(actions[Combo('LAlt+Z')][2] = '{LCtrl down}{z}{LCtrl up}', 'default Command+Z undo')
     Assert(actions[Combo('LAlt+Shift+Z')][2] = '{LCtrl down}{y}{LCtrl up}', 'default Command+Shift+Z redo')
+    backspaceRule := CommandRule('Command+Backspace')
+    Assert(backspaceRule['builtin_id'] = 'Command+Backspace' && backspaceRule['name'] = '刪除鍵', 'Command+Backspace builtin identity and name')
+    Assert(actions[Combo('LAlt+Backspace')][1] = 'send' && actions[Combo('LAlt+Backspace')][2] = '{Delete}', 'default Command+Backspace sends Delete')
+    Assert(actions[Combo('LWin+Backspace')][2] = '{LCtrl down}{Backspace}{LCtrl up}', 'Option+Backspace keeps word deletion')
+    legacyBackspace := NewRule('Command+Backspace', 'LCtrl+Backspace'), p['overrides'].Push(legacyBackspace)
+    actions := BuildContexts(p)[1][Chr(1)]
+    Assert(actions[Combo('LAlt+Backspace')][1] = 'send' && actions[Combo('LAlt+Backspace')][2] = '{LCtrl down}{Backspace}{LCtrl up}', 'Command+Backspace legacy override')
+    p['overrides'].Pop(), actions := BuildContexts(p)[1][Chr(1)]
     closeRule := CommandRule('Command+Q')
     Assert(closeRule['builtin_id'] = 'Command+Q' && closeRule['name'] = '關閉視窗', 'Command+Q builtin identity')
     Assert(actions[Combo('LAlt+Q')][2] = '{LAlt down}{F4}{LAlt up}', 'default Command+Q closes window')
