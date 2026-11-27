@@ -7,12 +7,18 @@ AutoHotkey and .NET installation are not required.
 Use Enable/Disable Mapping in settings to control mapping explicitly.
 Save and Apply updates an active mapping and saves settings; it does not
 start mapping when mapping is stopped.
-Closing settings exits the settings window without stopping mapping.
-Right-click the mapping worker's tray icon and choose Stop mapping to stop it.
+Closing settings exits without stopping mapping. Without Startup, enabling
+mapping keeps the settings process as the tray controller; closing settings
+hides its window, and launching Setup again reopens it. With Startup enabled,
+the startup controller owns the tray controls and the worker has no tray icon.
 
-Click Add to Startup at the bottom of settings to install background startup.
-The installer replaces the previous Startup MacKeys.exe entry and does not
-start, stop, or switch either application. Startup remains opt-in.
+Click Add to Startup at the bottom of settings to opt in to background startup.
+At sign-in, the Startup controller enables mapping and provides one tray entry
+to disable and re-enable mapping, plus Exit MacKeys to stop mapping and quit.
+Settings Enable/Disable and Save and Apply stay synchronized with that entry.
+The installer replaces the previous Startup MacKeys.exe entry. If Windows
+locks the file because the Startup copy is still running, choose Exit MacKeys
+from its tray menu, then retry Add to Startup from settings.
 
 Settings: %APPDATA%\MacKeymap-AHK\config.json
 This existing folder name is retained for compatibility.

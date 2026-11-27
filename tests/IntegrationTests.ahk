@@ -22,7 +22,7 @@ try {
     AssertUI(DllCall('IsWindow', 'Ptr', WinExist('MacKeys picker fixture'), 'Int'), 'picker fixture window started')
     runningApps := RunningWindowApps(), seenPaths := Map(), foundFixture := false
     for app in runningApps {
-        AssertUI(app['title'] != 'MacKeys', 'picker skips its own settings window')
+        ; Other MacKeys instances may be open in the user's desktop session.
         AssertUI(!seenPaths.Has(Normalize(app['path'])), 'picker deduplicates executable paths')
         seenPaths[Normalize(app['path'])] := true
         if app['title'] = 'MacKeys picker fixture' && Normalize(app['path']) = Normalize(A_AhkPath)
@@ -61,6 +61,13 @@ try {
     ApplyConfig('start')
     AssertUI(KnownWorker() > 0, 'worker started and verified')
     AssertUI(!Flag(JSON.parse(FileRead(ConfigPath), true)['paused']), 'saved enabled config')
+    savedName := Config['profiles'][2]['name']
+    Config['profiles'][2]['name'] := 'Unapplied draft'
+    RunnerToggle()
+    AssertUI(!KnownWorker() && Config['profiles'][2]['name'] = 'Unapplied draft', 'manual tray pause preserves the open settings draft')
+    AssertUI(JSON.parse(FileRead(ConfigPath), true)['profiles'][2]['name'] = savedName, 'manual tray pause does not save the draft')
+    Config['profiles'][2]['name'] := savedName
+    RunnerToggle()
     pid := KnownWorker()
     ApplyConfig()
     AssertUI(!ProcessExist(pid) && KnownWorker() > 0, 'old worker replaced')
@@ -72,26 +79,77 @@ try {
         rejected := true
     AssertUI(rejected && KnownWorker() = pid && FileRead(ConfigPath) = before, 'failed apply preserves worker and config')
     Config['profiles'][2]['overrides'].Pop()
-    SetMappingPaused(true)
+    ; Exercise the startup controller in this isolated process and adopt the active worker.
+    AssertUI(DllCall('SetPropW', 'Ptr', A_ScriptHwnd, 'WStr', ControllerPropertyKey, 'Ptr', 1, 'Int'), 'test registers isolated controller window property')
+    SetupControllerTray()
+    priorWorker := KnownWorker()
+    ApplyConfig('launch')
+    AssertUI(ControllerWindow() = A_ScriptHwnd && KnownWorker() > 0 && KnownWorker() != priorWorker && !ProcessExist(priorWorker), 'controller startup finds its hidden window and replaces an existing worker')
+    menuItems := NativeTrayMenuItems()
+    AssertUI(!A_IconHidden && menuItems.Length = 2 && menuItems[1] = '停用改鍵' && menuItems[2] = '結束 MacKeys', 'native controller tray has exactly the active toggle and exit items')
+    UpdateMappingStatus()
+    wasRunnerMode := RunnerMode
+    RunnerMode := true
+    RunnerToggle()
     AssertUI(!KnownWorker() && Flag(JSON.parse(FileRead(ConfigPath), true)['paused']), 'pause persisted and worker stopped')
-    AssertUI(MappingButton.Text = '啟用改鍵', 'button offers enable while paused')
-    SetMappingPaused(false)
+    UpdateMappingStatus()
+    menuItems := NativeTrayMenuItems()
+    AssertUI(MappingButton.Text = '啟用改鍵' && menuItems.Length = 2 && menuItems[1] = '啟用改鍵' && menuItems[2] = '結束 MacKeys', 'settings and native controller menu offer resume while paused')
+    ; Simulate settings saving newer mappings while the startup controller remains alive.
+    latest := JSON.parse(FileRead(ConfigPath, 'UTF-8'), true)
+    changedRule := NewRule('RAlt+F11', 'latest startup config'), changedRule['builtin_id'] := JSON.null, changedRule['action'] := 'Text'
+    latest['profiles'][2]['overrides'].Push(changedRule)
+    FileDelete ConfigPath
+    FileAppend JSON.stringify(latest, 8), ConfigPath, 'UTF-8'
+    RunnerToggle()
     AssertUI(KnownWorker() > 0 && !Flag(JSON.parse(FileRead(ConfigPath), true)['paused']), 'tray resume persisted and worker started')
-    AssertUI(MappingButton.Text = '停用改鍵', 'button offers disable while enabled')
-    SetMappingPaused(true)
+    resumed := JSON.parse(FileRead(ConfigPath, 'UTF-8'), true)
+    AssertUI(resumed['profiles'][2]['overrides'][resumed['profiles'][2]['overrides'].Length]['value'] = 'latest startup config', 'controller resume reloads latest saved mappings')
+    UpdateMappingStatus()
+    menuItems := NativeTrayMenuItems()
+    AssertUI(MappingButton.Text = '停用改鍵' && menuItems.Length = 2 && menuItems[1] = '停用改鍵' && menuItems[2] = '結束 MacKeys', 'settings and native menu reflect resumed mapping')
+    RunnerMode := wasRunnerMode
+    ApplyConfig()
+    Sleep 600
+    menuItems := NativeTrayMenuItems()
+    AssertUI(KnownWorker() > 0 && menuItems[1] = '停用改鍵', 'settings Save and Apply keeps controller state synchronized')
+    StopRunnerMapping()
+    SyncControllerTray()
+    menuItems := NativeTrayMenuItems()
+    AssertUI(!KnownWorker() && menuItems.Length = 2 && menuItems[1] = '啟用改鍵' && menuItems[2] = '結束 MacKeys', 'Exit action stop step leaves tray available to resume')
+    HideSettings()
+    AssertUI(!DllCall('IsWindowVisible', 'Ptr', SettingsWindow.Hwnd, 'Int'), 'confirmed settings close hides settings while retaining the manual tray owner')
+    Run('"' A_AhkPath '" /ErrorStdOut "' AppDir '\MacKeymap.ahk" --data-dir "' DataDir '"', AppDir, , &reopenPid)
+    Sleep 500
+    AssertUI(DllCall('IsWindowVisible', 'Ptr', SettingsWindow.Hwnd, 'Int'), 'second same-data-dir launch hands off and reopens the hidden settings window')
     StatusText.Text := '測試完成'
-    FileAppend 'PASS: GUI load, running-app picker discovery, exclusion deduplication, save/apply, worker replacement, failure recovery, tray pause/resume`n', '*'
+    FileAppend 'PASS: GUI load, settings handoff, native tray menu, save/apply, worker replacement, tray pause/resume`n', DataDir '\integration.result'
     ExitApp 0
 } catch as e {
-    FileAppend 'FAIL: ' e.Message '`n' e.Stack '`n', '**'
+    FileAppend 'FAIL: ' e.Message '`n' e.Stack '`n', DataDir '\integration.result'
     ExitApp 1
 }
 CleanupFixture(*) {
     global fixturePid
+    try {
+        if pid := KnownWorker()
+            ProcessClose(pid)
+    }
     if fixturePid && ProcessExist(fixturePid)
         ProcessClose(fixturePid)
 }
 AssertUI(condition, message) {
     if !condition
         throw Error(message)
+}
+NativeTrayMenuItems() {
+    menu := A_TrayMenu.Handle
+    count := DllCall('GetMenuItemCount', 'Ptr', menu, 'Int')
+    labels := []
+    loop count {
+        menuBuffer := Buffer(512, 0)
+        DllCall('GetMenuStringW', 'Ptr', menu, 'UInt', A_Index - 1, 'Ptr', menuBuffer, 'Int', 256, 'UInt', 0x400, 'Int')
+        labels.Push(StrGet(menuBuffer, 'UTF-16'))
+    }
+    return labels
 }

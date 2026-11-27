@@ -1,6 +1,15 @@
 ﻿ShowSettings() {
-    global SettingsWindow, ProfileList, MappingButton, RoleControls, FeatureControls, RuleList, SpecialRuleList, SpecialEditButton, SpecialHint, ExclusionList, ExclusionDetail, ExclusionDraft, AppList, StatusText
+    global SettingsWindow, ProfileList, MappingButton, RoleControls, FeatureControls, RuleList, SpecialRuleList, SpecialEditButton, SpecialHint, ExclusionList, ExclusionDetail, ExclusionDraft, AppList, StatusText, SettingsClosed, Config, ConfigPath, SavedJson
     if IsSet(SettingsWindow) {
+        if IsSet(SettingsClosed) && SettingsClosed {
+            Config := JSON.parse(FileRead(ConfigPath, 'UTF-8'), true)
+            ValidateConfig(Config)
+            SavedJson := JSON.stringify(Config)
+            ProfileList.Delete()
+            ProfileList.Add(ProfileNames())
+            LoadProfile()
+            SettingsClosed := false
+        }
         SettingsWindow.Show()
         return
     }
@@ -433,6 +442,12 @@ CanClose() {
     return JSON.stringify(Config) = SavedJson || MsgBox('有尚未儲存的修改，仍要關閉嗎？', 'MacKeys', 'YesNo') = 'Yes'
 }
 HideSettings(*) {
-    if CanClose()
+    global SettingsWindow, SettingsClosed
+    if !CanClose()
+        return
+    if ControllerWindow() = A_ScriptHwnd {
+        SettingsWindow.Hide()
+        SettingsClosed := true
+    } else
         ExitApp()
 }

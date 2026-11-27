@@ -1,6 +1,6 @@
 ﻿#Requires AutoHotkey v2.0
 #NoTrayIcon
-#SingleInstance Force
+#SingleInstance Off
 #Include Engine.ahk
 #Include Settings.ahk
 
@@ -10,6 +10,13 @@ RunnerMode := A_IsCompiled && Normalize(A_ScriptFullPath) = Normalize(A_Startup 
 if A_Args.Length >= 2 && A_Args[1] = '--data-dir'
     DataDir := A_Args[2]
 DirCreate DataDir
+ControllerPropertyKey := 'MacKeysController:' Normalize(DataDir)
+SettingsPropertyKey := 'MacKeysSettings:' Normalize(DataDir)
+if !RunnerMode && (hwnd := ExistingSettingsWindow()) {
+    DetectHiddenWindows true
+    PostMessage 0x8002, 0, 0, , 'ahk_id ' hwnd
+    ExitApp
+}
 ConfigPath := DataDir '\config.json'
 SnapshotPath := DataDir '\active.json'
 PidPath := DataDir '\worker.pid'
@@ -32,13 +39,20 @@ if !RunnerMode
     Config['paused'] := KnownWorker() ? JSON.false : JSON.true
 SavedJson := JSON.stringify(Config)
 if RunnerMode {
-    try ApplyConfig('launch')
+    try {
+        ApplyConfig('launch')
+    }
     catch as e {
         MsgBox e.Message, '無法啟用改鍵', 'Iconx'
         ExitApp 1
     }
-    ExitApp
+    if ControllerWindow() != A_ScriptHwnd
+        ExitApp
 } else {
+    DllCall('SetPropW', 'Ptr', A_ScriptHwnd, 'WStr', SettingsPropertyKey, 'Ptr', 1, 'Int')
+    OnExit(ClearSettingsProperty)
+    A_IconHidden := true
+    OnMessage(0x8002, (*) => ShowSettings())
     ShowSettings()
 }
 
@@ -67,8 +81,14 @@ KnownWorker() {
 
 StopWorker() {
     if pid := KnownWorker() {
-        ProcessClose pid
+        try ProcessClose pid
+        catch as e {
+            if ProcessExist(pid)
+                throw Error('無法停止改鍵程序。' '`n' e.Message)
+        }
         ProcessWaitClose pid, 3
+        if ProcessExist(pid)
+            throw Error('改鍵程序仍在執行，MacKeys 保持開啟。')
     }
 }
 
@@ -85,18 +105,118 @@ OriginalIsRunning() {
     return false
 }
 
-ApplyConfig(action := 'save') {
+ApplyConfig(action := 'save', reloadSaved := false) {
+    global Config, SavedJson, ConfigPath
     previousCritical := A_IsCritical
     Critical true
     try {
         lock := AcquireApplyLock()
+        if reloadSaved {
+            if !RunnerMode
+                draft := Config
+            Config := JSON.parse(FileRead(ConfigPath, 'UTF-8'), true)
+            ValidateConfig(Config)
+            SavedJson := JSON.stringify(Config)
+        }
+        if action = 'toggle'
+            action := KnownWorker() ? 'stop' : 'start'
+        if (action = 'launch' || action = 'start') && !ControllerWindow()
+            SetupControllerTray()
         ApplyConfigLocked(action)
+        if IsSet(draft)
+            draft['paused'] := Config['paused']
     } finally {
+        if IsSet(draft)
+            Config := draft
         if IsSet(lock)
             lock.Close()
         Critical previousCritical
     }
 }
+
+SetupControllerTray() {
+    global ControllerMenuLabel, ControllerPropertyKey
+    if hwnd := ControllerWindow() {
+        if hwnd != A_ScriptHwnd
+            return false
+    } else if !DllCall('SetPropW', 'Ptr', A_ScriptHwnd, 'WStr', ControllerPropertyKey, 'Ptr', 1, 'Int')
+        throw Error('無法註冊系統匣控制器。')
+    if !IsSet(ControllerMenuLabel)
+        OnExit(ClearControllerProperty)
+    A_TrayMenu.Delete()
+    ControllerMenuLabel := ''
+    SyncControllerTray()
+    A_TrayMenu.Add('結束 MacKeys', ExitRunner)
+    A_IconHidden := false
+    SetTimer SyncControllerTray, 500
+    Persistent
+    return true
+}
+
+ExistingSettingsWindow() {
+    global SettingsPropertyKey
+    wasDetecting := A_DetectHiddenWindows
+    DetectHiddenWindows true
+    try {
+        for hwnd in WinGetList('ahk_class AutoHotkey')
+            if hwnd != A_ScriptHwnd && DllCall('GetPropW', 'Ptr', hwnd, 'WStr', SettingsPropertyKey, 'Ptr')
+                return hwnd
+    } finally DetectHiddenWindows wasDetecting
+    return 0
+}
+
+SyncControllerTray(*) {
+    global ControllerMenuLabel
+    active := KnownWorker() > 0
+    label := active ? '停用改鍵' : '啟用改鍵'
+    if !IsSet(ControllerMenuLabel) || ControllerMenuLabel = ''
+        A_TrayMenu.Add(label, RunnerToggle)
+    else if ControllerMenuLabel != label
+        A_TrayMenu.Rename(ControllerMenuLabel, label)
+    ControllerMenuLabel := label
+}
+
+ControllerWindow() {
+    global ControllerPropertyKey
+    wasDetecting := A_DetectHiddenWindows
+    DetectHiddenWindows true
+    try {
+        for hwnd in WinGetList('ahk_class AutoHotkey')
+            if DllCall('GetPropW', 'Ptr', hwnd, 'WStr', ControllerPropertyKey, 'Ptr')
+                return hwnd
+    } finally DetectHiddenWindows wasDetecting
+    return 0
+}
+
+ClearControllerProperty(*) {
+    global ControllerPropertyKey
+    DllCall('RemovePropW', 'Ptr', A_ScriptHwnd, 'WStr', ControllerPropertyKey, 'Ptr')
+}
+
+ClearSettingsProperty(*) {
+    global SettingsPropertyKey
+    DllCall('RemovePropW', 'Ptr', A_ScriptHwnd, 'WStr', SettingsPropertyKey, 'Ptr')
+}
+
+RunnerToggle(*) {
+    try {
+        ; The controller derives the direction from the current worker under the apply lock.
+        ApplyConfig('toggle', true)
+    } catch as e
+        TrayTip e.Message, '無法切換改鍵狀態'
+    SyncControllerTray()
+}
+
+ExitRunner(*) {
+    try StopRunnerMapping()
+    catch as e {
+        TrayTip e.Message, '無法結束 MacKeys'
+        return
+    }
+    ExitApp()
+}
+
+StopRunnerMapping() => ApplyConfig('stop', true)
 
 AcquireApplyLock() {
     global DataDir
@@ -115,16 +235,20 @@ AcquireApplyLock() {
 ApplyConfigLocked(action) {
     global Config, SavedJson
     workerPid := KnownWorker()
-    if action = 'launch' && workerPid
-        return
     Config['paused'] := action = 'stop' || (action = 'save' && !workerPid) ? JSON.true : JSON.false
     ValidateConfig(Config)
     BuildContexts(Config['profiles'][Config['active'] + 1])
     if !Flag(Config['paused']) && OriginalIsRunning()
         throw Error('舊版仍在執行改鍵，請先停用舊版，避免按鍵衝突。')
     if Flag(Config['paused']) {
+        previous := FileExist(ConfigPath) ? FileRead(ConfigPath, 'UTF-8') : ''
         WriteAtomic(ConfigPath, JSON.stringify(Config, 8))
-        StopWorker()
+        try StopWorker()
+        catch as e {
+            if previous != ''
+                WriteAtomic(ConfigPath, previous)
+            throw e
+        }
     } else {
         if A_IsCompiled && !FileExist(WorkerExe)
             FileInstall 'build\Worker.exe', WorkerExe
@@ -147,7 +271,7 @@ ApplyConfigLocked(action) {
             StopWorker()
             WriteAtomic(PidPath, pid)
             DetectHiddenWindows true
-            PostMessage 0x8001, 0, 0, , 'ahk_pid ' pid
+            PostMessage 0x8001, ControllerWindow() ? 1 : 0, 0, , 'ahk_pid ' pid
         } catch as e {
             if pid && ProcessExist(pid)
                 ProcessClose pid
