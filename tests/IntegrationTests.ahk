@@ -14,9 +14,21 @@ try {
     FileAppend 'fixture payload', sourceFixture
     copiedFixture := InstallStartupCopy(sourceFixture, startupTestDir)
     AssertUI(copiedFixture = startupTestDir '\MacKeys.exe' && FileRead(copiedFixture) = 'fixture payload', 'startup copy installs into an injected isolated folder')
+    AssertUI(StartupCopyInstalled(startupTestDir), 'startup status detects an installed regular file')
     AssertUI(InstallStartupCopy(sourceFixture, startupTestDir) = copiedFixture, 'identical startup copy is a no-op')
+    detachedFixture := A_Args[3] '\startup-detached.exe'
+    AssertUI(RemoveStartupCopy(startupTestDir, detachedFixture) && !StartupCopyInstalled(startupTestDir) && FileRead(detachedFixture) = 'fixture payload', 'startup removal moves the exact entry to an isolated detached path')
+    InstallStartupCopy(detachedFixture, startupTestDir)
+    AssertUI(StartupCopyInstalled(startupTestDir), 'detached startup copy can be reinstalled')
+    AssertUI(RemoveStartupCopy(startupTestDir) && !StartupCopyInstalled(startupTestDir) && FileExist(detachedFixture), 'removing a reinstalled copy preserves the tracked detached executable')
+    InstallStartupCopy(detachedFixture, startupTestDir)
+    FileDelete copiedFixture
+    DirCreate startupTestDir '\MacKeys.exe'
+    AssertUI(!StartupCopyInstalled(startupTestDir), 'startup status ignores a directory with the executable name')
+    DirDelete startupTestDir '\MacKeys.exe'
+    AssertUI(!StartupCopyInstalled(startupTestDir), 'startup status clears after the executable is removed')
     FileDelete sourceFixture
-    AssertUI(RoleControls.Length = 6 && ProfileList.Value = 1, 'settings controls loaded')
+    AssertUI(RoleControls.Length = 6 && ProfileList.Value = 1 && IsSet(StatusText) && FeatureControls.Count = 3, 'settings controls, feature checkboxes, and mapping status loaded')
     Run('"' A_AhkPath '" /force "' A_ScriptDir '\PickerFixture.ahk"', , , &fixturePid)
     WinWait('MacKeys picker fixture', , 5)
     AssertUI(DllCall('IsWindow', 'Ptr', WinExist('MacKeys picker fixture'), 'Int'), 'picker fixture window started')
@@ -102,9 +114,10 @@ try {
     RunnerMode := true
     RunnerToggle()
     AssertUI(!KnownWorker() && Flag(JSON.parse(FileRead(ConfigPath), true)['paused']), 'pause persisted and worker stopped')
+    AssertUI(A_IconFile = AppDir '\paused.ico', 'paused controller shows the muted tray icon')
     UpdateMappingStatus()
     menuItems := NativeTrayMenuItems()
-    AssertUI(MappingButton.Text = '啟用改鍵' && menuItems.Length = 3 && menuItems[1] = '啟用改鍵' && menuItems[2] = '開啟設定' && menuItems[3] = '結束 MacKeys', 'settings and native controller menu offer resume while paused')
+    AssertUI(StatusText.Text = '已暫停改鍵' && menuItems.Length = 3 && menuItems[1] = '啟用改鍵' && menuItems[2] = '開啟設定' && menuItems[3] = '結束 MacKeys', 'settings and native controller menu offer resume while paused')
     ; A normal launch enables saved mappings even when this settings window is already open.
     RunnerMode := false
     Config['profiles'][2]['name'] := 'Unsaved draft'
@@ -127,11 +140,12 @@ try {
     FileAppend JSON.stringify(latest, 8), ConfigPath, 'UTF-8'
     RunnerToggle()
     AssertUI(KnownWorker() > 0 && !Flag(JSON.parse(FileRead(ConfigPath), true)['paused']), 'tray resume persisted and worker started')
+    AssertUI(A_IconFile = '', 'resumed controller restores the default tray icon')
     resumed := JSON.parse(FileRead(ConfigPath, 'UTF-8'), true)
     AssertUI(resumed['profiles'][2]['overrides'][resumed['profiles'][2]['overrides'].Length]['value'] = 'latest startup config', 'controller resume reloads latest saved mappings')
     UpdateMappingStatus()
     menuItems := NativeTrayMenuItems()
-    AssertUI(MappingButton.Text = '停用改鍵' && menuItems.Length = 3 && menuItems[1] = '停用改鍵' && menuItems[2] = '開啟設定' && menuItems[3] = '結束 MacKeys', 'settings and native menu reflect resumed mapping')
+    AssertUI(StatusText.Text = '改鍵已啟用' && menuItems.Length = 3 && menuItems[1] = '停用改鍵' && menuItems[2] = '開啟設定' && menuItems[3] = '結束 MacKeys', 'settings and native menu reflect resumed mapping')
     RunnerMode := wasRunnerMode
     ApplyConfig()
     Sleep 600

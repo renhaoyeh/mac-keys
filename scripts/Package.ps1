@@ -32,7 +32,7 @@ try {
     Compile-Ahk "$sourceDir/MacKeymap.ahk" "$stage/MacKeysSetup.exe"
     Copy-Item -LiteralPath "$repoDir/RELEASE.txt" -Destination "$stage/README.txt"
     Copy-Item -LiteralPath $tools.License, "$repoDir/THIRD-PARTY.txt", "$sourceDir/lib/JSON-LICENSE" -Destination "$stage/licenses"
-    foreach ($name in @('MacKeymap.ahk', 'Settings.ahk', 'Engine.ahk', 'Worker.ahk')) {
+    foreach ($name in @('MacKeymap.ahk', 'Settings.ahk', 'Engine.ahk', 'Worker.ahk', 'paused.ico')) {
         Copy-Item -LiteralPath "$sourceDir/$name" -Destination "$stage/source"
     }
     Copy-Item -LiteralPath "$sourceDir/lib/JSON.ahk", "$sourceDir/lib/JSON-LICENSE" -Destination "$stage/source/lib"

@@ -1,5 +1,5 @@
 ﻿ShowSettings() {
-    global SettingsWindow, ProfileList, MappingButton, RoleControls, FeatureControls, RuleList, SpecialRuleList, SpecialEditButton, SpecialHint, ExclusionList, ExclusionDetail, ExclusionDraft, AppList, StatusText, SettingsClosed, Config, ConfigPath, SavedJson
+    global SettingsWindow, ProfileList, RoleControls, FeatureControls, RuleList, SpecialRuleList, SpecialEditButton, SpecialHint, ExclusionList, ExclusionDetail, ExclusionDraft, AppList, StatusText, SettingsClosed, Config, ConfigPath, SavedJson
     if IsSet(SettingsWindow) {
         if IsSet(SettingsClosed) && SettingsClosed {
             Config := JSON.parse(FileRead(ConfigPath, 'UTF-8'), true)
@@ -19,8 +19,6 @@
     ProfileList := g.AddDropDownList('x65 y15 w300', ProfileNames())
     ProfileList.OnEvent('Change', SwitchProfile)
     g.AddButton('x380 y15 w100 h32', '複製配置').OnEvent('Click', CopyProfile)
-    MappingButton := g.AddButton('x510 y15 w150 h32', Flag(Config['paused']) ? '啟用改鍵' : '停用改鍵')
-    MappingButton.OnEvent('Click', (*) => SetMappingPaused(KnownWorker() > 0))
     tabs := g.AddTab3('x15 y65 w740 h420', ['基本設定', '規則', '程式與排除', '特殊快捷鍵'])
     tabs.UseTab(1)
     g.AddText('x35 y105 w695 h24', '指定實體修飾鍵的角色；「保留」代表維持 Windows 原有功能。')
@@ -66,11 +64,7 @@
     SpecialRuleList.ModifyCol(1, 150), SpecialRuleList.ModifyCol(2, 180), SpecialRuleList.ModifyCol(3, 300), SpecialRuleList.ModifyCol(4, 0)
     tabs.UseTab()
     ; Keep the footer outside the tab regardless of the last page's control positions.
-    if A_IsCompiled {
-        startupButton := g.AddButton('x15 y499 w165 h36', '加入開機啟動')
-        startupButton.OnEvent('Click', InstallStartupRunner)
-    }
-    StatusText := g.AddText('x190 y501 w250 h34', '尚未套用；原版設定不會被修改')
+    StatusText := g.AddText('x35 y501 w400 h34', '尚未套用；原版設定不會被修改')
     g.AddButton('x450 y499 w145 h36 Default', '儲存並套用').OnEvent('Click', SaveSettings)
     g.AddButton('x605 y499 w150 h36', '關閉設定').OnEvent('Click', HideSettings)
     g.OnEvent('Close', HideSettings)

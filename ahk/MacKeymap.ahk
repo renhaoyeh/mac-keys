@@ -1,12 +1,14 @@
 ﻿#Requires AutoHotkey v2.0
 #NoTrayIcon
 #SingleInstance Off
+;@Ahk2Exe-AddResource paused.ico, 160
 #Include Engine.ahk
 #Include Settings.ahk
 
 AppDir := A_IsCompiled ? A_ScriptDir : RegExReplace(A_LineFile, '\\[^\\]+$')
 DataDir := A_AppData '\MacKeymap-AHK'
 RunnerMode := A_IsCompiled && Normalize(A_ScriptFullPath) = Normalize(A_Startup '\MacKeys.exe')
+RunnerExePath := A_ScriptFullPath
 SettingsMode := false
 argIndex := 1
 while argIndex <= A_Args.Length {
@@ -182,9 +184,12 @@ SetupControllerTray() {
     ControllerMenuLabel := ''
     SyncControllerTray()
     A_TrayMenu.Add('開啟設定', OpenSettings)
+    if A_IsCompiled
+        A_TrayMenu.Add('登入時啟動', ToggleStartupRunner)
+    SyncStartupMenu()
     A_TrayMenu.Add('結束 MacKeys', ExitRunner)
     A_IconHidden := false
-    SetTimer SyncControllerTray, 500
+    SetTimer SyncControllerTrayTimer, 500
     Persistent
     return true
 }
@@ -202,8 +207,18 @@ ExistingSettingsWindow() {
 }
 
 SyncControllerTray(*) {
-    global ControllerMenuLabel
+    global ControllerMenuLabel, AppDir, RunnerExePath
+    static lastActive := -1
     active := KnownWorker() > 0
+    if lastActive != active {
+        if active
+            TraySetIcon('*')
+        else if A_IsCompiled
+            TraySetIcon(RunnerExePath, -160)
+        else
+            TraySetIcon(AppDir '\paused.ico')
+        lastActive := active
+    }
     label := active ? '停用改鍵' : '啟用改鍵'
     if !IsSet(ControllerMenuLabel) || ControllerMenuLabel = ''
         A_TrayMenu.Add(label, RunnerToggle)
@@ -212,14 +227,34 @@ SyncControllerTray(*) {
     ControllerMenuLabel := label
 }
 
+SyncControllerTrayTimer(*) {
+    SyncControllerTray()
+    SyncStartupMenu()
+}
+
+SyncStartupMenu() {
+    if !A_IsCompiled
+        return
+    if StartupCopyInstalled()
+        A_TrayMenu.Check('登入時啟動')
+    else
+        A_TrayMenu.Uncheck('登入時啟動')
+}
+
+StartupCopyInstalled(targetDir := A_Startup) {
+    path := targetDir '\MacKeys.exe'
+    attrs := FileExist(path)
+    return !!attrs && !InStr(attrs, 'D')
+}
+
 OpenSettings(*) {
-    global RunnerMode, DataDir, AppDir
+    global RunnerMode, DataDir, RunnerExePath
     if !RunnerMode {
         ShowSettings()
         return
     }
-    command := '"' A_ScriptFullPath '" --settings --data-dir "' DataDir '"'
-    try Run command, AppDir
+    command := '"' RunnerExePath '" --settings --data-dir "' DataDir '"'
+    try Run command, RegExReplace(RunnerExePath, '\\[^\\]+$')
     catch as e
         TrayTip e.Message, '無法開啟設定'
 }
@@ -372,28 +407,52 @@ UpdateMappingStatus() {
     active := KnownWorker() > 0
     if IsSet(StatusText)
         StatusText.Text := active ? '改鍵已啟用' : '已暫停改鍵'
-    if IsSet(MappingButton)
-        MappingButton.Text := active ? '停用改鍵' : '啟用改鍵'
 }
 
-SetMappingPaused(paused) {
-    global Config
-    old := Config['paused']
+ToggleStartupRunner(*) {
+    global RunnerExePath, DataDir, RunnerMode
     try {
-        ApplyConfig(paused ? 'stop' : 'start')
-    } catch as e {
-        Config['paused'] := old
-        MsgBox e.Message, '無法切換改鍵狀態', 'Iconx'
+        if StartupCopyInstalled() {
+            runningFromStartup := RunnerMode && Normalize(RunnerExePath) = Normalize(A_Startup '\MacKeys.exe')
+            detachedPath := DataDir '\MacKeys-startup-disabled.exe'
+            if runningFromStartup && FileExist(detachedPath) {
+                try FileDelete detachedPath
+                catch as e
+                    throw Error('無法準備登入時啟動項目移除。' '`n' e.Message)
+            }
+            RemoveStartupCopy(A_Startup, runningFromStartup ? detachedPath : '')
+            if runningFromStartup
+                RunnerExePath := detachedPath
+        }
+        else
+            InstallStartupCopy(RunnerExePath, A_Startup)
     }
-}
-
-InstallStartupRunner(*) {
-    try InstallStartupCopy(A_ScriptFullPath, A_Startup)
     catch as e {
-        MsgBox '無法安裝開機背景啟動。' '`n' e.Message, 'MacKeys', 'Iconx'
+        TrayTip e.Message, '無法變更登入時啟動'
+        SyncStartupMenu()
         return
     }
-    MsgBox '已加入開機啟動；登入時會在背景啟用改鍵。', 'MacKeys'
+    SyncStartupMenu()
+}
+
+; Only the exact MacKeys.exe entry is managed. A running Startup image is moved
+; to this app's data directory so this controller can keep serving Settings.
+RemoveStartupCopy(targetDir, detachedPath := '') {
+    target := targetDir '\MacKeys.exe'
+    if !StartupCopyInstalled(targetDir)
+        return false
+    if detachedPath != '' {
+        if !DirExist(RegExReplace(detachedPath, '\\[^\\]+$'))
+            DirCreate RegExReplace(detachedPath, '\\[^\\]+$')
+        try FileMove target, detachedPath, true
+        catch as e
+            throw Error('無法移除登入時啟動項目。' '`n' e.Message)
+    } else {
+        try FileDelete target
+        catch as e
+            throw Error('無法移除登入時啟動項目。' '`n' e.Message)
+    }
+    return true
 }
 
 ; targetDir is injectable so verification never writes to the real Startup folder.
@@ -431,4 +490,3 @@ FilesIdentical(first, second) {
         return false
     return DllCall('msvcrt\memcmp', 'Ptr', a, 'Ptr', b, 'UPtr', a.Size, 'CDecl Int') = 0
 }
-

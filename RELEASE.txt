@@ -5,24 +5,18 @@ enables the saved mapping and shows Settings. If mapping is already active, the
 verified worker stays in place and the existing Settings window is reused.
 AutoHotkey and .NET installation are not required.
 
-Use Enable/Disable Mapping in settings to control mapping explicitly.
-Save and Apply updates an active mapping and saves settings; it does not
-start mapping when mapping is stopped. The tray's Open Settings command also
-does not enable a paused mapping.
-Closing settings exits without stopping mapping. Without Startup, enabling
-mapping keeps the settings process as the tray controller; closing settings
-hides its window, and launching Setup again reopens it. With Startup enabled,
-the startup controller owns the tray controls and the worker has no tray icon.
+Settings shows the current mapping status. Save and Apply saves settings
+and updates an active mapping. Closing Settings leaves mapping running.
 
-Click Add to Startup at the bottom of settings to opt in to background startup.
-At sign-in, the Startup controller enables mapping and provides one tray entry
-to disable and re-enable mapping, plus Open Settings and Exit MacKeys. Open
-Settings does not change mapping; closing settings leaves the tray controller
-running. Settings Enable/Disable and Save and Apply stay synchronized with the
-tray entry.
-The installer replaces the previous Startup MacKeys.exe entry. If Windows
-locks the file because the Startup copy is still running, choose Exit MacKeys
-from its tray menu, then retry Add to Startup from settings.
+Right-click the MacKeys tray icon to enable or disable mapping, open Settings,
+or exit MacKeys. Open Settings preserves the current mapping state.
+Choose 登入時啟動 in the tray menu to toggle mapping at Windows sign-in. The
+checked state reflects the exact Startup\\MacKeys.exe entry. Turning it off
+removes that entry; when the running controller is that Startup copy, MacKeys
+moves its executable into its own data folder so Settings and the tray remain
+available. Turning it on again copies the tracked executable back to Startup.
+To replace an older Startup copy with a newer release, turn the toggle off
+and then on again.
 
 Settings: %APPDATA%\MacKeymap-AHK\config.json
 This existing folder name is retained for compatibility.
