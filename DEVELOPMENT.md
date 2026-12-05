@@ -47,8 +47,8 @@ $tools = & ./scripts/Download-Tools.ps1
 & $tools.AutoHotkey ./tests/Tests.ahk
 ```
 
-`tests/IntegrationTests.ahk` 測試程序管理，必須以 `--data-dir` 指定
-`$env:TEMP` 下名稱以 `mackeymap-test-` 開頭的獨立資料夾，勿使用日常設定資料夾。
+`tests/IntegrationTests.ahk` 測試程序管理，必須以 `--settings --data-dir`
+執行，並指定 `$env:TEMP` 下名稱以 `mackeymap-test-` 開頭的獨立資料夾，勿使用日常設定資料夾。
 
 ## 打包
 

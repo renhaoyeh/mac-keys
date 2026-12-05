@@ -1,12 +1,14 @@
 MacKeys (Windows x64)
 
-The package contains one executable: MacKeysSetup.exe. Open it for settings;
-it does not start mapping when opened.
+The package contains one executable: MacKeysSetup.exe. Opening it immediately
+enables the saved mapping and shows Settings. If mapping is already active, the
+verified worker stays in place and the existing Settings window is reused.
 AutoHotkey and .NET installation are not required.
 
 Use Enable/Disable Mapping in settings to control mapping explicitly.
 Save and Apply updates an active mapping and saves settings; it does not
-start mapping when mapping is stopped.
+start mapping when mapping is stopped. The tray's Open Settings command also
+does not enable a paused mapping.
 Closing settings exits without stopping mapping. Without Startup, enabling
 mapping keeps the settings process as the tray controller; closing settings
 hides its window, and launching Setup again reopens it. With Startup enabled,
@@ -14,8 +16,10 @@ the startup controller owns the tray controls and the worker has no tray icon.
 
 Click Add to Startup at the bottom of settings to opt in to background startup.
 At sign-in, the Startup controller enables mapping and provides one tray entry
-to disable and re-enable mapping, plus Exit MacKeys to stop mapping and quit.
-Settings Enable/Disable and Save and Apply stay synchronized with that entry.
+to disable and re-enable mapping, plus Open Settings and Exit MacKeys. Open
+Settings does not change mapping; closing settings leaves the tray controller
+running. Settings Enable/Disable and Save and Apply stay synchronized with the
+tray entry.
 The installer replaces the previous Startup MacKeys.exe entry. If Windows
 locks the file because the Startup copy is still running, choose Exit MacKeys
 from its tray menu, then retry Add to Startup from settings.

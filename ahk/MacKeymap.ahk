@@ -7,16 +7,23 @@
 AppDir := A_IsCompiled ? A_ScriptDir : RegExReplace(A_LineFile, '\\[^\\]+$')
 DataDir := A_AppData '\MacKeymap-AHK'
 RunnerMode := A_IsCompiled && Normalize(A_ScriptFullPath) = Normalize(A_Startup '\MacKeys.exe')
-if A_Args.Length >= 2 && A_Args[1] = '--data-dir'
-    DataDir := A_Args[2]
+SettingsMode := false
+argIndex := 1
+while argIndex <= A_Args.Length {
+    if A_Args[argIndex] = '--settings'
+        SettingsMode := true
+    else if A_Args[argIndex] = '--data-dir' && argIndex < A_Args.Length {
+        DataDir := A_Args[argIndex + 1]
+        argIndex += 1
+    }
+    argIndex += 1
+}
+if SettingsMode
+    RunnerMode := false
+NormalLaunchMode := !RunnerMode && !SettingsMode
 DirCreate DataDir
 ControllerPropertyKey := 'MacKeysController:' Normalize(DataDir)
 SettingsPropertyKey := 'MacKeysSettings:' Normalize(DataDir)
-if !RunnerMode && (hwnd := ExistingSettingsWindow()) {
-    DetectHiddenWindows true
-    PostMessage 0x8002, 0, 0, , 'ahk_id ' hwnd
-    ExitApp
-}
 ConfigPath := DataDir '\config.json'
 SnapshotPath := DataDir '\active.json'
 PidPath := DataDir '\worker.pid'
@@ -49,10 +56,20 @@ if RunnerMode {
     if ControllerWindow() != A_ScriptHwnd
         ExitApp
 } else {
+    A_IconHidden := true
+    if hwnd := ExistingSettingsWindow() {
+        DetectHiddenWindows true
+        PostMessage 0x8002, NormalLaunchMode ? 1 : 0, 0, , 'ahk_id ' hwnd
+        ExitApp
+    }
     DllCall('SetPropW', 'Ptr', A_ScriptHwnd, 'WStr', SettingsPropertyKey, 'Ptr', 1, 'Int')
     OnExit(ClearSettingsProperty)
-    A_IconHidden := true
-    OnMessage(0x8002, (*) => ShowSettings())
+    OnMessage(0x8002, HandleSettingsHandoff)
+    if NormalLaunchMode {
+        try ApplyConfig('ensure', true)
+        catch as e
+            TrayTip e.Message, '無法啟用改鍵'
+    }
     ShowSettings()
 }
 
@@ -114,10 +131,19 @@ ApplyConfig(action := 'save', reloadSaved := false) {
         if reloadSaved {
             if !RunnerMode
                 draft := Config
-            Config := JSON.parse(FileRead(ConfigPath, 'UTF-8'), true)
-            ValidateConfig(Config)
-            SavedJson := JSON.stringify(Config)
+            if FileExist(ConfigPath) {
+                Config := JSON.parse(FileRead(ConfigPath, 'UTF-8'), true)
+                ValidateConfig(Config)
+                SavedJson := JSON.stringify(Config)
+            } else
+                Config := JSON.parse(SavedJson, true)
         }
+        if action = 'ensure' && !ControllerWindow()
+            SetupControllerTray()
+        if action = 'ensure' && KnownWorker()
+            return
+        if action = 'ensure'
+            action := 'start'
         if action = 'toggle'
             action := KnownWorker() ? 'stop' : 'start'
         if (action = 'launch' || action = 'start') && !ControllerWindow()
@@ -134,6 +160,15 @@ ApplyConfig(action := 'save', reloadSaved := false) {
     }
 }
 
+HandleSettingsHandoff(wParam, lParam, msg, hwnd) {
+    if wParam {
+        try ApplyConfig('ensure', true)
+        catch as e
+            TrayTip e.Message, '無法啟用改鍵'
+    }
+    ShowSettings()
+}
+
 SetupControllerTray() {
     global ControllerMenuLabel, ControllerPropertyKey
     if hwnd := ControllerWindow() {
@@ -146,6 +181,7 @@ SetupControllerTray() {
     A_TrayMenu.Delete()
     ControllerMenuLabel := ''
     SyncControllerTray()
+    A_TrayMenu.Add('開啟設定', OpenSettings)
     A_TrayMenu.Add('結束 MacKeys', ExitRunner)
     A_IconHidden := false
     SetTimer SyncControllerTray, 500
@@ -174,6 +210,18 @@ SyncControllerTray(*) {
     else if ControllerMenuLabel != label
         A_TrayMenu.Rename(ControllerMenuLabel, label)
     ControllerMenuLabel := label
+}
+
+OpenSettings(*) {
+    global RunnerMode, DataDir, AppDir
+    if !RunnerMode {
+        ShowSettings()
+        return
+    }
+    command := '"' A_ScriptFullPath '" --settings --data-dir "' DataDir '"'
+    try Run command, AppDir
+    catch as e
+        TrayTip e.Message, '無法開啟設定'
 }
 
 ControllerWindow() {

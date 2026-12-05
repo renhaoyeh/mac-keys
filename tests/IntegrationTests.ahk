@@ -1,5 +1,5 @@
 #Requires AutoHotkey v2.0
-if A_Args.Length != 2 || A_Args[1] != '--data-dir' || !InStr(A_Args[2], A_Temp '\mackeymap-test-')
+if A_Args.Length != 3 || A_Args[1] != '--settings' || A_Args[2] != '--data-dir' || !InStr(A_Args[3], A_Temp '\mackeymap-test-')
     ExitApp 2
 #Include %A_ScriptDir%\..\ahk
 #Include MacKeymap.ahk
@@ -8,9 +8,9 @@ fixturePid := 0
 startupTestDir := ''
 OnExit(CleanupFixture)
 try {
-    startupTestDir := A_Args[2] '\startup-copy-test'
+    startupTestDir := A_Args[3] '\startup-copy-test'
     DirCreate startupTestDir
-    sourceFixture := A_Args[2] '\startup-source.exe'
+    sourceFixture := A_Args[3] '\startup-source.exe'
     FileAppend 'fixture payload', sourceFixture
     copiedFixture := InstallStartupCopy(sourceFixture, startupTestDir)
     AssertUI(copiedFixture = startupTestDir '\MacKeys.exe' && FileRead(copiedFixture) = 'fixture payload', 'startup copy installs into an injected isolated folder')
@@ -50,6 +50,12 @@ try {
     CaptureProfile()
     SavedJson := JSON.stringify(Config)
     AssertUI(DllCall('IsWindowVisible', 'Ptr', SettingsWindow.Hwnd), 'settings remains visible until explicitly closed')
+    Config['profiles'][1]['name'] := 'First-run draft'
+    LaunchTestInstance('')
+    AssertUI(KnownWorker() > 0 && Config['profiles'][1]['name'] = 'First-run draft' && ControllerWindow() = A_ScriptHwnd && !A_IconHidden, 'first normal launch enables mapping, keeps the settings draft, and exposes its manual tray controller')
+    Config := DefaultConfig()
+    ApplyConfig('stop')
+    AssertUI(!KnownWorker(), 'first-run launch fixture stopped cleanly')
     Config := DefaultConfig(), Config['active'] := 1
     ApplyConfig()
     AssertUI(!KnownWorker() && Flag(JSON.parse(FileRead(ConfigPath), true)['paused']), 'save and apply leave a stopped mapping stopped')
@@ -85,8 +91,12 @@ try {
     priorWorker := KnownWorker()
     ApplyConfig('launch')
     AssertUI(ControllerWindow() = A_ScriptHwnd && KnownWorker() > 0 && KnownWorker() != priorWorker && !ProcessExist(priorWorker), 'controller startup finds its hidden window and replaces an existing worker')
+    workerBeforeSettings := KnownWorker()
+    OpenSettings()
+    OpenSettings()
+    AssertUI(KnownWorker() = workerBeforeSettings && DllCall('IsWindowVisible', 'Ptr', SettingsWindow.Hwnd, 'Int'), 'direct tray settings open reuses the existing window without toggling mapping')
     menuItems := NativeTrayMenuItems()
-    AssertUI(!A_IconHidden && menuItems.Length = 2 && menuItems[1] = '停用改鍵' && menuItems[2] = '結束 MacKeys', 'native controller tray has exactly the active toggle and exit items')
+    AssertUI(!A_IconHidden && menuItems.Length = 3 && menuItems[1] = '停用改鍵' && menuItems[2] = '開啟設定' && menuItems[3] = '結束 MacKeys', 'native controller tray has exactly the active toggle and exit items')
     UpdateMappingStatus()
     wasRunnerMode := RunnerMode
     RunnerMode := true
@@ -94,7 +104,21 @@ try {
     AssertUI(!KnownWorker() && Flag(JSON.parse(FileRead(ConfigPath), true)['paused']), 'pause persisted and worker stopped')
     UpdateMappingStatus()
     menuItems := NativeTrayMenuItems()
-    AssertUI(MappingButton.Text = '啟用改鍵' && menuItems.Length = 2 && menuItems[1] = '啟用改鍵' && menuItems[2] = '結束 MacKeys', 'settings and native controller menu offer resume while paused')
+    AssertUI(MappingButton.Text = '啟用改鍵' && menuItems.Length = 3 && menuItems[1] = '啟用改鍵' && menuItems[2] = '開啟設定' && menuItems[3] = '結束 MacKeys', 'settings and native controller menu offer resume while paused')
+    ; A normal launch enables saved mappings even when this settings window is already open.
+    RunnerMode := false
+    Config['profiles'][2]['name'] := 'Unsaved draft'
+    normalPid := LaunchTestInstance('')
+    AssertUI(KnownWorker() > 0 && Config['profiles'][2]['name'] = 'Unsaved draft', 'normal launch enables saved mappings and preserves the existing unsaved settings draft')
+    activePid := KnownWorker()
+    LaunchTestInstance('')
+    AssertUI(KnownWorker() = activePid, 'repeated normal launch preserves the verified active worker')
+    RunnerToggle()
+    AssertUI(!KnownWorker() && Flag(JSON.parse(FileRead(ConfigPath), true)['paused']), 'mapping paused again for settings-only launch check')
+    LaunchTestInstance('--settings')
+    AssertUI(!KnownWorker() && Flag(JSON.parse(FileRead(ConfigPath), true)['paused']), 'explicit settings launch does not enable paused mapping')
+    Config['profiles'][2]['name'] := savedName
+    RunnerMode := true
     ; Simulate settings saving newer mappings while the startup controller remains alive.
     latest := JSON.parse(FileRead(ConfigPath, 'UTF-8'), true)
     changedRule := NewRule('RAlt+F11', 'latest startup config'), changedRule['builtin_id'] := JSON.null, changedRule['action'] := 'Text'
@@ -107,7 +131,7 @@ try {
     AssertUI(resumed['profiles'][2]['overrides'][resumed['profiles'][2]['overrides'].Length]['value'] = 'latest startup config', 'controller resume reloads latest saved mappings')
     UpdateMappingStatus()
     menuItems := NativeTrayMenuItems()
-    AssertUI(MappingButton.Text = '停用改鍵' && menuItems.Length = 2 && menuItems[1] = '停用改鍵' && menuItems[2] = '結束 MacKeys', 'settings and native menu reflect resumed mapping')
+    AssertUI(MappingButton.Text = '停用改鍵' && menuItems.Length = 3 && menuItems[1] = '停用改鍵' && menuItems[2] = '開啟設定' && menuItems[3] = '結束 MacKeys', 'settings and native menu reflect resumed mapping')
     RunnerMode := wasRunnerMode
     ApplyConfig()
     Sleep 600
@@ -116,12 +140,15 @@ try {
     StopRunnerMapping()
     SyncControllerTray()
     menuItems := NativeTrayMenuItems()
-    AssertUI(!KnownWorker() && menuItems.Length = 2 && menuItems[1] = '啟用改鍵' && menuItems[2] = '結束 MacKeys', 'Exit action stop step leaves tray available to resume')
+    AssertUI(!KnownWorker() && menuItems.Length = 3 && menuItems[1] = '啟用改鍵' && menuItems[2] = '開啟設定' && menuItems[3] = '結束 MacKeys', 'Exit action stop step leaves tray available to resume')
     HideSettings()
     AssertUI(!DllCall('IsWindowVisible', 'Ptr', SettingsWindow.Hwnd, 'Int'), 'confirmed settings close hides settings while retaining the manual tray owner')
-    Run('"' A_AhkPath '" /ErrorStdOut "' AppDir '\MacKeymap.ahk" --data-dir "' DataDir '"', AppDir, , &reopenPid)
+    Run('"' A_AhkPath '" /ErrorStdOut "' AppDir '\MacKeymap.ahk" --settings --data-dir "' DataDir '"', AppDir, , &reopenPid)
     Sleep 500
     AssertUI(DllCall('IsWindowVisible', 'Ptr', SettingsWindow.Hwnd, 'Int'), 'second same-data-dir launch hands off and reopens the hidden settings window')
+    Run('"' A_AhkPath '" /ErrorStdOut "' AppDir '\MacKeymap.ahk" --settings --data-dir "' DataDir '"', AppDir, , &reopenPid)
+    Sleep 500
+    AssertUI(DllCall('IsWindow', 'Ptr', SettingsWindow.Hwnd, 'Int') && DllCall('IsWindowVisible', 'Ptr', SettingsWindow.Hwnd, 'Int'), 'repeated settings-mode launch reuses the existing window')
     StatusText.Text := '測試完成'
     FileAppend 'PASS: GUI load, settings handoff, native tray menu, save/apply, worker replacement, tray pause/resume`n', DataDir '\integration.result'
     ExitApp 0
@@ -141,6 +168,18 @@ CleanupFixture(*) {
 AssertUI(condition, message) {
     if !condition
         throw Error(message)
+}
+LaunchTestInstance(mode) {
+    global AppDir, DataDir, A_AhkPath
+    command := '"' A_AhkPath '" /ErrorStdOut "' AppDir '\MacKeymap.ahk"'
+    if mode != ''
+        command .= ' ' mode
+    command .= ' --data-dir "' DataDir '"'
+    Run command, AppDir, , &pid
+    ProcessWaitClose pid, 8
+    if ProcessExist(pid)
+        throw Error('test launch process did not exit after handing off settings')
+    return pid
 }
 NativeTrayMenuItems() {
     menu := A_TrayMenu.Handle
