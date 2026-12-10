@@ -7,7 +7,6 @@
 ```text
 ahk/                     應用程式原始碼
   lib/                   JSON 函式庫及授權
-  build/                 編譯暫存（Git 忽略）
 DEVELOPMENT.md           開發指南
 RELEASE.txt              發布包使用說明的來源
 THIRD-PARTY.txt          第三方來源與授權資訊
@@ -66,21 +65,26 @@ MacKeys/
   source/                AHK 原始碼，不含 PowerShell 建置腳本或測試
 ```
 
-`dist/`、`ahk/build/` 和 `.tools/` 可重新產生，不納入 Git。
+`dist/` 和 `.tools/` 可重新產生，不納入 Git。本機打包的
+`MacKeysSetup.exe` 會使用 `0.0.0-dev` 作為產品版本。
 
 核心規則與程序管理已有自動測試；真實程式與鍵盤行為仍需實測。
 
 ## GitHub Release
 
-提交並推送包含 `.github/workflows/release.yml` 的版本後，推送 `v` 開頭的 tag：
+提交並推送包含 `.github/workflows/release.yml` 的版本後，推送
+`vMAJOR.MINOR.PATCH` 格式的 tag。每段數字須介於 0 與 65535，且不可有前導零。
 
 ```powershell
 git tag v1.0.0
 git push origin v1.0.0
 ```
 
-GitHub Actions 會在 Windows 執行核心測試、打包，然後建立同名 Release，
-附上 `MacKeys.zip`。同一 tag 的工作流程重跑時會更新 ZIP。
+GitHub Actions 會在 Windows 執行核心測試，並將 tag 傳給
+`Package.ps1 -ReleaseTag`。打包時會確認 `MacKeysSetup.exe` 的
+`ProductName` 為 `MacKeys`，`ProductVersion` 與 `FileVersion` 皆為
+tag 去除 `v` 後的三段版本號，然後才產生 `MacKeys.zip`。
+工作流程會建立同名 Release 並附上 ZIP，同一 tag 重跑時會更新 ZIP。
 使用內建的 `GITHUB_TOKEN`，不需要另外設定 token secret。
 GUI 整合測試仍在本機執行。
 

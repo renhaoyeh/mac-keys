@@ -1,4 +1,19 @@
+param([string]$ReleaseTag)
+
 $ErrorActionPreference = 'Stop'
+$version = '0.0.0-dev'
+if ($PSBoundParameters.ContainsKey('ReleaseTag')) {
+    if ($ReleaseTag -cnotmatch '\Av((?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4}))\z') {
+        throw 'ReleaseTag must be vMAJOR.MINOR.PATCH with each component between 0 and 65535 and no leading zeroes.'
+    }
+    $version = $Matches[1]
+    foreach ($component in ($version -split '\.')) {
+        if ([int]$component -gt 65535) {
+            throw 'ReleaseTag version components must be between 0 and 65535.'
+        }
+    }
+}
+
 $repoDir = Split-Path $PSScriptRoot -Parent
 $sourceDir = Join-Path $repoDir 'ahk'
 $tools = & "$PSScriptRoot/Download-Tools.ps1"
@@ -6,7 +21,7 @@ $compiler = $tools.Compiler
 $baseExe = $tools.AutoHotkey
 $distDir = Join-Path $repoDir 'dist'
 $packageDir = Join-Path $distDir 'MacKeys'
-New-Item -ItemType Directory -Force "$sourceDir/build", $distDir | Out-Null
+New-Item -ItemType Directory -Force $distDir | Out-Null
 $id = [guid]::NewGuid().ToString('N')
 $stage = Join-Path $distDir ".MacKeys-stage-$id"
 $zipStage = Join-Path $distDir ".MacKeys-$id.zip"
@@ -28,14 +43,36 @@ function Compile-Ahk($source, $target) {
     }
 }
 try {
-    Compile-Ahk "$sourceDir/Worker.ahk" "$sourceDir/build/Worker.exe"
-    Compile-Ahk "$sourceDir/MacKeymap.ahk" "$stage/MacKeysSetup.exe"
     Copy-Item -LiteralPath "$repoDir/RELEASE.txt" -Destination "$stage/README.txt"
     Copy-Item -LiteralPath $tools.License, "$repoDir/THIRD-PARTY.txt", "$sourceDir/lib/JSON-LICENSE" -Destination "$stage/licenses"
     foreach ($name in @('MacKeymap.ahk', 'Settings.ahk', 'Engine.ahk', 'Worker.ahk', 'paused.ico')) {
         Copy-Item -LiteralPath "$sourceDir/$name" -Destination "$stage/source"
     }
     Copy-Item -LiteralPath "$sourceDir/lib/JSON.ahk", "$sourceDir/lib/JSON-LICENSE" -Destination "$stage/source/lib"
+
+    # Ahk2Exe resolves the included scripts and the embedded worker relative to this entry point.
+    $buildDir = Join-Path $stage 'source/build'
+    $workerExe = Join-Path $buildDir 'Worker.exe'
+    $setupSource = Join-Path $stage 'source/MacKeysSetup.ahk'
+    $setupExe = Join-Path $stage 'MacKeysSetup.exe'
+    New-Item -ItemType Directory $buildDir | Out-Null
+    Compile-Ahk "$stage/source/Worker.ahk" $workerExe
+    @(
+        ';@Ahk2Exe-SetProductName MacKeys'
+        ";@Ahk2Exe-SetVersion $version"
+        '#Include MacKeymap.ahk'
+    ) | Set-Content -LiteralPath $setupSource -Encoding ASCII
+    Compile-Ahk $setupSource $setupExe
+    Remove-Item -LiteralPath $setupSource, $workerExe
+    Remove-Item -LiteralPath $buildDir
+
+    $metadata = [Diagnostics.FileVersionInfo]::GetVersionInfo($setupExe)
+    if ($metadata.ProductName -cne 'MacKeys' -or
+        $metadata.ProductVersion -cne $version -or
+        $metadata.FileVersion -cne $version) {
+        throw "Expected MacKeysSetup.exe metadata MacKeys / $version / $version (ProductName / ProductVersion / FileVersion), got '$($metadata.ProductName)' / '$($metadata.ProductVersion)' / '$($metadata.FileVersion)'."
+    }
+
     if (Get-ChildItem -LiteralPath $stage -Recurse -Filter '*.ps1') {
         throw 'Build scripts must not be included in the application package.'
     }
